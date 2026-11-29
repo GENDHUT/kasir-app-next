@@ -56,7 +56,7 @@ export interface ReceiptOrder {
 
 export const STORE_INFO = {
     name: "Drink & Food Ala-Ala",
-    address: "Citra Indah Atas",
+    address: "Perumahan citra indah cluster agave luar i00.",
     phone: "0882-9405-4850",
     instagram: "@alaaladini.id",
     footerNote: "Terimakasih",
