@@ -8,6 +8,7 @@ import {
     getHistoryOrders,
     getHistoryPdfData,
     getHistoryPeriodOptions,
+    getDailyCupSales,
 } from "@/server/history";
 
 import { requireRole } from "@/server/helper/permission";
@@ -20,6 +21,7 @@ import { TopProductsBarChart } from "@/components/history/TopProductsBarChart";
 import HistoryTable from "@/components/history/HistoryTable";
 import HistoryPdfExport from "@/components/history/HistoryPdfExport";
 import PeriodFilter from "@/components/history/PeriodFilter";
+import DailyCupSales from "@/components/history/DailyCupSales";
 
 type HistoryPageProps = {
     // `await` juga menerima object biasa (Next.js 14) dan Promise (Next.js 15+).
@@ -30,6 +32,15 @@ function createJakartaDate(date: string, endOfDay = false) {
     return new Date(
         `${date}T${endOfDay ? "23:59:59.999" : "00:00:00"}+07:00`
     );
+}
+
+function getTodayJakartaDateKey() {
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(new Date());
 }
 
 export default async function HistoryPage({
@@ -63,6 +74,8 @@ export default async function HistoryPage({
         ? "all"
         : selectedPeriod.id;
 
+    const todayJakarta = getTodayJakartaDateKey();
+
     const [
         summary,
         lineChart,
@@ -70,6 +83,7 @@ export default async function HistoryPage({
         topProducts,
         orders,
         pdfData,
+        dailyCupSales,
     ] = await Promise.all([
         getHistorySummary(filters),
         getHistoryLineChart(filters),
@@ -86,6 +100,7 @@ export default async function HistoryPage({
                     endDate: selectedPeriod.endDate,
                 }
         ),
+        getDailyCupSales(todayJakarta),
     ]);
 
     return (
@@ -132,6 +147,11 @@ export default async function HistoryPage({
             <Suspense>
                 <TopProductsBarChart data={topProducts} />
             </Suspense>
+
+            <DailyCupSales
+                initialDate={todayJakarta}
+                initialData={dailyCupSales}
+            />
 
             <HistoryTable
                 orders={orders.data}

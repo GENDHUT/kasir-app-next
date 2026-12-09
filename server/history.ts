@@ -1306,19 +1306,19 @@ export async function getHistoryOrders(
             ? or(
                 ilike(
                     order.orderNumber,
-                    `%${ search }% `
+                    `%${search}% `
                 ),
                 ilike(
                     user.name,
-                    `%${ search }% `
+                    `%${search}% `
                 ),
                 ilike(
                     user.username,
-                    `%${ search }% `
+                    `%${search}% `
                 ),
                 ilike(
                     user.email,
-                    `%${ search }% `
+                    `%${search}% `
                 )
             )
             : undefined;
@@ -1451,7 +1451,7 @@ export async function getHistoryOrderById(
                     order.id,
                     orderId
                 ),
-                sql`${ order.status } IN('COMPLETED', 'CANCELLED')`
+                sql`${order.status} IN('COMPLETED', 'CANCELLED')`
             ),
 
             with: {
@@ -1629,6 +1629,111 @@ export async function getHistoryPdfData(
 
 
 function ascDateOrder() {
-    return sql`${ order.completedAt } ASC`;
+    return sql`${order.completedAt} ASC`;
+}
+
+/*
+|--------------------------------------------------------------------------
+| GET DAILY CUP SALES
+|--------------------------------------------------------------------------
+|
+| Mengambil jumlah cup dan rincian menu + varian untuk satu tanggal.
+| Tanggal transaksi mengikuti waktu Asia/Jakarta dan hanya order
+| berstatus COMPLETED yang dihitung.
+|
+|--------------------------------------------------------------------------
+*/
+
+export interface DailyCupSalesItem {
+    id: string;
+    menuName: string;
+    variantName: string;
+    imageUrl: string | null;
+    quantity: number;
+}
+
+export interface DailyCupSalesResult {
+    date: string;
+    totalCups: number;
+    totalRevenue: number;
+    items: DailyCupSalesItem[];
+}
+
+export async function getDailyCupSales(
+    dateKey: string
+): Promise<DailyCupSalesResult> {
+    await requireRole("ADMIN");
+
+    // Pastikan input berbentuk tanggal ISO yang valid (YYYY-MM-DD).
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+        throw new Error("Format tanggal tidak valid.");
+    }
+
+    const validationDate = new Date(`${dateKey}T00:00:00.000Z`);
+    if (
+        Number.isNaN(validationDate.getTime()) ||
+        validationDate.toISOString().slice(0, 10) !== dateKey
+    ) {
+        throw new Error("Tanggal yang dipilih tidak valid.");
+    }
+
+    // Batas awal dan akhir hari menggunakan zona waktu Jakarta (UTC+7).
+    const startDate = new Date(`${dateKey}T00:00:00.000+07:00`);
+    const endDate = new Date(`${dateKey}T23:59:59.999+07:00`);
+
+    const completedOrders = await db.query.order.findMany({
+        where: and(
+            ...createCompletedDateConditions(startDate, endDate)
+        ),
+        with: {
+            items: {
+                with: {
+                    menu: true,
+                },
+            },
+        },
+    });
+
+    const salesMap = new Map<string, DailyCupSalesItem>();
+    // Gunakan order.total agar pendapatan sama dengan nilai transaksi
+    // yang dipakai pada ringkasan riwayat (setelah diskon dan pajak).
+    const totalRevenue = completedOrders.reduce(
+        (total, currentOrder) => total + Number(currentOrder.total ?? 0),
+        0
+    );
+
+    for (const currentOrder of completedOrders) {
+        for (const item of currentOrder.items) {
+            const quantity = Number(item.quantity ?? 0);
+            if (quantity <= 0) continue;
+
+            // Satu kartu untuk setiap kombinasi menu dan varian.
+            const key = `${item.menuId}:${item.variantId}`;
+            const existingItem = salesMap.get(key);
+
+            if (existingItem) {
+                existingItem.quantity += quantity;
+            } else {
+                salesMap.set(key, {
+                    id: key,
+                    menuName: item.menuName,
+                    variantName: item.variantName,
+                    imageUrl: item.menu?.imageUrl ?? null,
+                    quantity,
+                });
+            }
+        }
+    }
+
+    const items = Array.from(salesMap.values()).sort(
+        (a, b) => b.quantity - a.quantity
+    );
+
+    return {
+        date: dateKey,
+        totalCups: items.reduce((total, item) => total + item.quantity, 0),
+        totalRevenue,
+        items,
+    };
 }
 
